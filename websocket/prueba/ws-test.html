@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test WebSocket - Notificaciones</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 30px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .status {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            font-weight: bold;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .status.disconnected {
+            background: #fee;
+            color: #c33;
+            border: 2px solid #fcc;
+        }
+
+        .status.connected {
+            background: #efe;
+            color: #3c3;
+            border: 2px solid #cfc;
+        }
+
+        .messages {
+            background: #f5f5f5;
+            border-radius: 8px;
+            padding: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+            margin-bottom: 20px;
+        }
+
+        .message {
+            background: white;
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 6px;
+            border-left: 4px solid #667eea;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .message-time {
+            font-size: 0.8em;
+            color: #999;
+            margin-bottom: 5px;
+        }
+
+        .message-content {
+            color: #333;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            flex: 1;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-connect {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-connect:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-disconnect {
+            background: #f56565;
+            color: white;
+        }
+
+        .btn-disconnect:hover {
+            background: #e53e3e;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(245, 101, 101, 0.4);
+        }
+
+        .btn-test {
+            background: #48bb78;
+            color: white;
+            margin-top: 10px;
+            width: 100%;
+        }
+
+        .btn-test:hover {
+            background: #38a169;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(72, 187, 120, 0.4);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #999;
+            padding: 40px 20px;
+        }
+
+        .info {
+            background: #e6f7ff;
+            border: 1px solid #91d5ff;
+            border-radius: 8px;
+            padding: 12px;
+            margin-top: 20px;
+            color: #0050b3;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔌 Test WebSocket</h1>
+        
+        <div id="status" class="status disconnected">
+            ❌ Desconectado
+        </div>
+
+        <div class="controls">
+            <button id="btnConnect" class="btn-connect">Conectar</button>
+            <button id="btnDisconnect" class="btn-disconnect" disabled>Desconectar</button>
+        </div>
+
+        <button id="btnTest" class="btn-test" disabled>Enviar Notificación de Prueba</button>
+
+        <div class="messages" id="messages">
+            <div class="empty-state">
+                <p>📭 No hay mensajes aún</p>
+                <p style="font-size: 0.9em; margin-top: 10px;">Conecta al servidor para recibir notificaciones</p>
+            </div>
+        </div>
+
+        <div class="info">
+            <strong>📌 Servidor:</strong> http://localhost:4000<br>
+            <strong>📊 Mensajes recibidos:</strong> <span id="msgCount">0</span>
+        </div>
+    </div>
+
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script>
+        let socket = null;
+        let messageCount = 0;
+
+        const statusDiv = document.getElementById('status');
+        const messagesDiv = document.getElementById('messages');
+        const btnConnect = document.getElementById('btnConnect');
+        const btnDisconnect = document.getElementById('btnDisconnect');
+        const btnTest = document.getElementById('btnTest');
+        const msgCountSpan = document.getElementById('msgCount');
+
+        function addMessage(type, data) {
+            messageCount++;
+            msgCountSpan.textContent = messageCount;
+
+            if (messagesDiv.querySelector('.empty-state')) {
+                messagesDiv.innerHTML = '';
+            }
+
+            const msgDiv = document.createElement('div');
+            msgDiv.className = 'message';
+            
+            const time = new Date().toLocaleTimeString();
+            msgDiv.innerHTML = `
+                <div class="message-time">${time}</div>
+                <div class="message-content">
+                    <strong>${type}:</strong><br>
+                    ${JSON.stringify(data, null, 2)}
+                </div>
+            `;
+            
+            messagesDiv.insertBefore(msgDiv, messagesDiv.firstChild);
+        }
+
+        function updateStatus(connected, clientId = '') {
+            if (connected) {
+                statusDiv.className = 'status connected';
+                statusDiv.textContent = `✅ Conectado${clientId ? ': ' + clientId : ''}`;
+                btnConnect.disabled = true;
+                btnDisconnect.disabled = false;
+                btnTest.disabled = false;
+            } else {
+                statusDiv.className = 'status disconnected';
+                statusDiv.textContent = '❌ Desconectado';
+                btnConnect.disabled = false;
+                btnDisconnect.disabled = true;
+                btnTest.disabled = true;
+            }
+        }
+
+        btnConnect.addEventListener('click', () => {
+            socket = io('http://localhost:4000', {
+                transports: ['websocket', 'polling']
+            });
+
+
+            socket.on('connect', () => {
+                console.log('✅ Conectado!', socket.id);
+                updateStatus(true, socket.id);
+                addMessage('🔌 Conexión', { clientId: socket.id, timestamp: new Date() });
+            });
+
+            socket.on('connection', (data) => {
+                console.log('📩 Mensaje de bienvenida:', data);
+                addMessage('📩 Bienvenida', data);
+            });
+
+            socket.on('notification', (data) => {
+                console.log('🔔 Notificación:', data);
+                addMessage('🔔 Notificación', data);
+            });
+
+            socket.on('disconnect', () => {
+                console.log('❌ Desconectado');
+                updateStatus(false);
+                addMessage('❌ Desconexión', { timestamp: new Date() });
+            });
+
+            socket.on('connect_error', (error) => {
+                console.error('❌ Error de conexión:', error);
+                addMessage('❌ Error', { message: error.message });
+                updateStatus(false);
+            });
+        });
+
+        btnDisconnect.addEventListener('click', () => {
+            if (socket) {
+                socket.disconnect();
+                socket = null;
+            }
+        });
+
+        btnTest.addEventListener('click', () => {
+            if (socket && socket.connected) {
+                const testNotification = {
+                    tipo: 'prueba',
+                    mensaje: 'Esta es una notificación de prueba',
+                    timestamp: new Date().toISOString()
+                };
+                socket.emit('notification', testNotification);
+                addMessage('📤 Enviado', testNotification);
+            }
+        });
+    </script>
+</body>
+</html>
